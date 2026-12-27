@@ -1,0 +1,22 @@
+<!--
+  Copyright (c) 2026 luochen Yukitsune.
+  SPDX-License-Identifier: MPL-2.0
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><IsTestProject>true</IsTestProject><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Mda.Integration.Tests/Support/MdaWorkRoot.cs" Link="Shared/MdaWorkRoot.cs" />
+    <ProjectReference Include="../../src/Yukiori.Application/Yukiori.Application.csproj" />
+    <ProjectReference Include="../../src/Yukiori.Physics.Bullet/Yukiori.Physics.Bullet.csproj" />
+    <PackageReference Include="xunit.v3" Version="3.2.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <None Include="../Yukiori.Formats.Tests/Fixtures/rich-w1-uv4.pmx" Link="fixtures/rich-w1-uv4.pmx" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/pmm-v1-one-model.pmm" Link="fixtures/pmm-v1-one-model.pmm" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Fixtures/original-camera-main.json" />
+  </ItemGroup>
+</Project>
