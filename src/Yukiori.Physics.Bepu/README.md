@@ -1,9 +1,9 @@
 # MMD 角色物理的 BEPU 后端
 
-新建 `.pma` 和 `.pmc` 工程默认使用 **MMD BEPU 2.4.0**（`ProjectPhysicsBackend.BepuMmd`）。`ProjectPhysicsRuntime` 将此选项的刚体、独立软体和双向耦合都交给本模块。旧工程继承的 Bullet 默认值和显式选择仍由同一工厂解析。[运行时入口](../Yukiori.Physics.Runtime/ProjectPhysicsRuntime.cs) · [默认求解器验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a6747af15a5f06db23578210b16dd57bee831110/docs/development/bepu-full-default-acceptance.md)
+新建 `.pma` 和 `.pmc` 工程默认使用 **MMD BEPU 2.4.0**（`ProjectPhysicsBackend.BepuMmd`）。`ProjectPhysicsRuntime` 将此选项的刚体、独立软体和双向耦合都交给本模块。旧工程继承的 Bullet 默认值和显式选择仍由同一工厂解析。[运行时入口](../Yukiori.Physics.Runtime/ProjectPhysicsRuntime.cs) · [默认求解器验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/docs/development/bepu-full-default-acceptance.md)
 
-- `MmdBepuPhysicsBackend` 支持单角色与共享世界、PMX 刚体关节 0–5、关节过伸回拉和接触恢复系数乘积。类型 2–5 分别为点约束、锥扭、滑块和铰链。锥扭电机沿用 Bullet 2.75 兼容路径的关闭状态，遇到相关参数时报告诊断。活动轴上的负刚度弹簧会从平衡位置向外施力。[刚体验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a6747af15a5f06db23578210b16dd57bee831110/docs/development/bepu-full-default-rigid.md)
-- `MmdBepuSoftBodyBackend` 为独立软体求解 PMX 三角网格和绳索，通过刚体代理处理碰撞与锚点。需要动态刚体承受布料张力或碰撞冲量时，开启 `CoupledSoftBodies`，由 `MmdBepuPhysicsBackend` 在同一物理世界内处理双向作用。[独立软体验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a6747af15a5f06db23578210b16dd57bee831110/docs/development/bepu-full-default-soft.md) · [双向耦合验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a6747af15a5f06db23578210b16dd57bee831110/docs/development/bepu-full-default-coupled.md)
+- `MmdBepuPhysicsBackend` 支持单角色与共享世界、PMX 刚体关节 0–5、关节过伸回拉和接触恢复系数乘积。类型 2–5 分别为点约束、锥扭、滑块和铰链。锥扭电机沿用 Bullet 2.75 兼容路径的关闭状态，遇到相关参数时报告诊断。活动轴上的负刚度弹簧会从平衡位置向外施力。[刚体验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/docs/development/bepu-full-default-rigid.md)
+- `MmdBepuSoftBodyBackend` 为独立软体求解 PMX 三角网格和绳索，通过刚体代理处理碰撞与锚点。需要动态刚体承受布料张力或碰撞冲量时，开启 `CoupledSoftBodies`，由 `MmdBepuPhysicsBackend` 在同一物理世界内处理双向作用。[独立软体验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/docs/development/bepu-full-default-soft.md) · [双向耦合验收](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/docs/development/bepu-full-default-coupled.md)
 
 ## 早期实验后端 `ProjectPhysicsBackend.Bepu`
 
@@ -17,4 +17,4 @@
 
 验证在主测试的Physics／CharacterPhysics系列及当前EngineShowcaseTests（含历史角色物理反馈边界）。Bepu不是Bullet，Generic6DOF存在twist近似，其他joint／恢复系数／模型间接触及完整原版数值仍有边界。原创Demo为当前新增阶段，须独立验收。
 
-测试入口：[PhysicsTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/a6747af15a5f06db23578210b16dd57bee831110/tests/Mda.Integration.Tests/Physics/PhysicsTests.cs)、[CharacterPhysicsAnimationTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/a6747af15a5f06db23578210b16dd57bee831110/tests/Mda.Integration.Tests/Physics/CharacterPhysicsAnimationTests.cs)、[EngineShowcaseTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/a6747af15a5f06db23578210b16dd57bee831110/tests/Mda.Integration.Tests/Demo/EngineShowcaseTests.cs)。
+测试入口：[PhysicsTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/tests/Mda.Integration.Tests/Physics/PhysicsTests.cs)、[CharacterPhysicsAnimationTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/tests/Mda.Integration.Tests/Physics/CharacterPhysicsAnimationTests.cs)、[EngineShowcaseTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/tests/Mda.Integration.Tests/Demo/EngineShowcaseTests.cs)。
