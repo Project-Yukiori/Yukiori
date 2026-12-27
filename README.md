@@ -1,8 +1,8 @@
 # Yukiori · 单角色 SDK
 
-[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/0d08d49b1f29139767815bbf03d724c5b366792a) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/52091374564) · [来源与逐件摘要](SOURCE.json)
+[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/2a1c50cd207956753ffb251c5d9ee27934203536) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/52100810587) · [来源与逐件摘要](SOURCE.json)
 
-此仓库自动同步可独立使用的托管 CPU 底座。请在上游提交问题与修复。Core 提供模型数据，Formats 读写格式，Animation 求值动作，Physics 提供物理接口，Application 提供角色与场景入口。当前支持单角色流式加载、定位与实时推进。原生求解器、GPU、插件、视频与 MDA 编辑器不在这套 SDK 内。完整产品集成和可选后端见[上游契约](https://github.com/Project-Yukiori/miku-dance-advance/blob/0d08d49b1f29139767815bbf03d724c5b366792a/scripts/sdk/CONTRACT.md)。
+此仓库自动同步可独立使用的托管 CPU 底座。请在上游提交问题与修复。Core 提供模型数据，Formats 读写格式，Animation 求值动作，Physics 提供物理接口，Application 提供角色与场景入口。当前支持单角色流式加载、定位与实时推进。原生求解器、GPU、插件、视频与 MDA 编辑器不在这套 SDK 内。完整产品集成和可选后端见[上游契约](https://github.com/Project-Yukiori/miku-dance-advance/blob/2a1c50cd207956753ffb251c5d9ee27934203536/scripts/sdk/CONTRACT.md)。
 
 ## 运行
 
