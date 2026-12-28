@@ -8,7 +8,7 @@ title: 从 API 1、2 迁移与排错
 
 如果你使用的是公开预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`，API 2），请看[对应版插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。不要将下文生成的插件导入这个版本。
 
-以下操作使用[主线固定版本](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/Yukiori.slnx)和从同一版本构建的 `Mda.App.exe`。请先按[构建说明](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/docs/development/build.md)在 Windows x64 上准备 .NET SDK 10.0.102（`latestPatch`）、锁定依赖和宿主。示例直接引用仓内源码，不需要另找插件 SDK 下载。清单填 `"apiVersion": 3`，托管契约用 `Yukiori.Plugins.Contracts` 4.0.0。
+以下操作使用[主线固定版本](https://github.com/Project-Yukiori/miku-dance-advance/blob/ebe3f2f1234b19ebbcf18f129953c73dc28d25b8/Yukiori.slnx)和从同一版本构建的 `Mda.App.exe`。请先按[构建说明](https://github.com/Project-Yukiori/miku-dance-advance/blob/7b6ca8cbe89d78ba22c88888eae4e75257a40e78/docs/development/build.md)在 Windows x64 上准备 .NET SDK 10.0.102（`latestPatch`）、锁定依赖和宿主。示例直接引用仓内源码，不需要另找插件 SDK 下载。清单填 `"apiVersion": 3`，托管契约用 `Yukiori.Plugins.Contracts` 4.0.0。
 
 ## 先运行示例命令
 

@@ -1,6 +1,6 @@
 # Yukiori · 引擎源码与示例
 
-[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/a4f6ce657469c55ea3bacf96187085ddcd4ed785) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/52138621146) · [来源与逐件摘要](SOURCE.json)
+[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/7b6ca8cbe89d78ba22c88888eae4e75257a40e78) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/52221277782) · [来源与逐件摘要](SOURCE.json)
 
 这里提供可独立构建和修改的 Yukiori 源码。克隆本仓即可开发自己的宿主，无需再检出 MDA。开发主线在 MDA，请把修复提交到上游。目标仓主线由工作流维护，自己的改动请保存在分支或独立仓库。
 
@@ -20,7 +20,7 @@
 | 接入自定义插件 | Plugins.Contracts 与 Plugins，见 [Info](examples/EngineHost/Info/Info.cs) 和[插件文档](docs/development/plugins.md) |
 | 改着色器、生成画面、输出视频 | [Rendering.D3D12](src/Yukiori.Rendering.D3D12/README.md)、[ViewOutput](src/Yukiori.ViewOutput/README.md)、[ViewOutput.D3D12](src/Yukiori.ViewOutput.D3D12/README.md)、[ViewOutput.FFmpeg](src/Yukiori.ViewOutput.FFmpeg/README.md) |
 
---test 会执行动画、Bepu、插件和五个测试工程。有 --zig 时还运行 Bullet。插件原生测试需要编译器。渲染和视频另按[实帧检查](examples/EngineHost/README.md)运行，检查五帧像素、编码、解码和失败时的文件保护。请给检查脚本传入构建目录下 bin/EngineHost/Release/net10.0/EngineHost.dll。测试工程中需要外部素材或编解码器的用例在缺少输入时可能跳过，跳过不证明该能力可用。
+--test 会执行动画、Bepu、插件和五个测试工程。有 --zig 时还运行 Bullet，并单独编译运行[软体输入检查](tests/native/soft_input.cpp)。该检查只调用校验函数，不进入物理解算器。插件原生测试需要编译器。渲染和视频另按[实帧检查](examples/EngineHost/README.md)运行，检查五帧像素、编码、解码和失败时的文件保护。请给检查脚本传入构建目录下 bin/EngineHost/Release/net10.0/EngineHost.dll。测试工程中需要外部素材或编解码器的用例在缺少输入时可能跳过，跳过不证明该能力可用。
 
 硬件渲染需要 D3D12 和 [DXC](tools/dxc/README.md)，可按 [manifest](tools/dxc/manifest.json) 从上游获取对应版本并校验。FFmpeg 与 FFprobe 需从 [FFmpeg](https://ffmpeg.org/download.html) 获取带 libx264 的可信版本。可选超分运行时请按供应商许可另行获取，缺失时选原生分辨率。没有 GPU 或编码器仍可单独验证动画、物理和插件。仓库不附送第三方运行时、用户模型、MDA 编辑器或专属 Classic 后端。插件文档中由编辑器提供的菜单和面板需自己的宿主接入。
 
