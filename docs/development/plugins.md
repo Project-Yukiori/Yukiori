@@ -17,7 +17,7 @@ title: 插件开发总览（API 3）
 
 ## 先运行 Hello 命令
 
-在 Windows x64 上按[构建说明](https://github.com/Project-Yukiori/miku-dance-advance/blob/1d54ca98f62e9c2adbdebb19e137073869c19463/docs/development/build.md)准备主线编辑器，再按[快速上手与打包](plugins/quickstart.md)发布 `examples/Mda.HelloPlugin`。把生成的 ZIP 从**帮助 → 插件**导入，选中并启用“示例插件”。在“所选插件的命令”中运行“插件信息”，检查宿主版本与插件接口版本，接口应为 `3`。
+在 Windows x64 上按[构建说明](https://github.com/Project-Yukiori/miku-dance-advance/blob/4203532c71887c9c897de7978efd5d2a2bdf358a/docs/development/build.md)准备主线编辑器，再按[快速上手与打包](plugins/quickstart.md)发布 `examples/Mda.HelloPlugin`。把生成的 ZIP 从**帮助 → 插件**导入，选中并启用“示例插件”。在“所选插件的命令”中运行“插件信息”，检查宿主版本与插件接口版本，接口应为 `3`。
 
 若导入失败，先核对 ZIP 根目录的清单和入口 DLL，确认包中没有重复携带宿主契约。Hello 只声明 `editor.commands`，默认使用独立进程。若启用失败，查看工作进程的启动诊断。导入和授权会写入用户数据目录。验证结束后可在同一窗口停用。
 
