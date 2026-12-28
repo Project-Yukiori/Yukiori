@@ -6,7 +6,7 @@ title: 快速上手与打包
 
 先用仓库里的 Hello 插件查看宿主版本。无需加载模型。跑通后，再用三个文件写自己的命令插件，再到[命令与菜单](ui-and-menus.md)把它挂到菜单。
 
-**先认版本。** 如果你安装了预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`），请看[该版 API 2 手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。下文面向 Windows x64 的**主线源码版** `Mda.App.exe`。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/docs/development/build.md)准备 .NET SDK 10.0.102（允许 latestPatch）、项目依赖和同版宿主。契约随源码构建，下面无需另找 SDK 下载包。
+**先认版本。** 如果你安装了预发行版 **v0.7.1-dev**（`Mmd.Modern.App.exe`），请看[该版 API 2 手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。下文面向 Windows x64 的**主线源码版** `Mda.App.exe`。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/7b6ca8cbe89d78ba22c88888eae4e75257a40e78/docs/development/build.md)准备 .NET SDK 10.0.102（允许 latestPatch）、项目依赖和同版宿主。契约随源码构建，下面无需另找 SDK 下载包。
 
 ## 先跑一次插件信息
 
@@ -36,7 +36,7 @@ Compress-Archive -LiteralPath $files -DestinationPath $zip -ErrorAction Stop
 $zip
 ```
 
-1. 确认看到三个文件和新的 ZIP 路径。若还原报错，先用 `dotnet --version` 核对根目录选用的 SDK 和[构建前提](https://github.com/Project-Yukiori/miku-dance-advance/blob/a4f6ce657469c55ea3bacf96187085ddcd4ed785/docs/development/build.md)，保留锁文件。若提示私有契约副本，检查下面的引用设置。修好后整段重跑，输出会换一个目录。
+1. 确认看到三个文件和新的 ZIP 路径。若还原报错，先用 `dotnet --version` 核对根目录选用的 SDK 和[构建前提](https://github.com/Project-Yukiori/miku-dance-advance/blob/7b6ca8cbe89d78ba22c88888eae4e75257a40e78/docs/development/build.md)，保留锁文件。若提示私有契约副本，检查下面的引用设置。修好后整段重跑，输出会换一个目录。
 2. 在主线编辑器打开 **插件 → 管理插件…**，也可以走 **帮助 → 插件**。点 **导入插件…** 选择这个 ZIP，或把它拖进插件窗口。导入会检查包并解压，插件代码还没有运行。
 3. 选 **示例插件**，核对来源和能力，再点 **启用**。在 **所选插件的命令** 里选 **插件信息**，点 **运行**。看到 `MDA 宿主版本` 和 `插件接口版本：3` 就走通了。点 **停用**，该命令应从列表撤下。已有相同 ID 时按第 5 节处理。
 
