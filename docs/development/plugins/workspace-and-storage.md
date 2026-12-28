@@ -6,7 +6,7 @@ title: 工程操控、事件与存储
 
 先给选中的模型改名，再用一次撤销恢复原名。跑通后，可以订阅变更事件，或给工程加一条随文件保存的备注。改名和备注要分开验证，工作区的撤销不会回滚插件存储。
 
-使用公开预发行版 `v0.7.1-dev` 的读者请看 [API 2 插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。以下步骤用于 **Windows x64 主线源码版**。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/daaaeecd0ea16fc011ea9331bb263b7530f5b687/docs/development/build.md)准备 .NET SDK 10.0.102 和 `Mda.App.exe`，再按[插件入门](quickstart.md)建好插件项目。在 `mda-plugin.json` 中写 `"apiVersion": 3`，引用 `Yukiori.Plugins.Contracts` 4.0.0（程序集 4.0.0.0），插件 ZIP 不附带契约 DLL。
+使用公开预发行版 `v0.7.1-dev` 的读者请看 [API 2 插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。以下步骤用于 **Windows x64 主线源码版**。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/8030dabaaf1f3b73b453258926af654c2750eb8c/docs/development/build.md)准备 .NET SDK 10.0.102 和 `Mda.App.exe`，再按[插件入门](quickstart.md)建好插件项目。在 `mda-plugin.json` 中写 `"apiVersion": 3`，引用 `Yukiori.Plugins.Contracts` 4.0.0（程序集 4.0.0.0），插件 ZIP 不附带契约 DLL。
 
 主线拒绝插件 API 1、2 和依赖已移除的 Modern V1 专属画风接口的包。引用旧契约 3.0.0.0 的画风插件及其依赖需按 V2 接口重编，即使清单已是 API 3。非画风 API 3 包可保留 3.0.0.0 引用，仍需逐包验证。详见[插件总览](../plugins.md)和[迁移与排错](migration-and-troubleshooting.md)。
 
@@ -209,7 +209,7 @@ private static async Task<string> AddOrReadNoteAsync(IPluginProjectStorage stora
 - 二进制附件用 `WriteResourceAsync`、`ReadResourceAsync`、`ListResourcePathsAsync`、`RemoveResourceAsync`。传 `notes/slot-0.bin` 这样的相对路径，以正斜杠分段。普通资源位于 `render-resources/plugins/<插件 ID>/`。写入时传 `isModernExclusive: true` 会把资源放到 `render-resources/plugins/_modern/<插件 ID>/`，专属 JSON 键由 `org.mda.modern-plugin-extensions` 跟踪。转换为 Classic 时，Modern 专属数据进入 `org.mda.project-conversion` 归档。转回时，模型不匹配或已有同名数据可能使恢复推迟。检查转换提示和另存结果，别把保留数据当成另一引擎可用的效果。
 - 先核对旧 JSON 的版本、附件是否存在和内容摘要。缺件、损坏或版本未知时保留原件。对串行更新，准备有限数量的候选槽，写入空闲槽并回读核验，最后才改 JSON 指针。没有安全空槽就停下。每步前后都要核对目标。中断后可能留下未引用的资源，恢复时先核实旧指针和资源，再决定如何处理。
 
-**源码复核**　在源码仓库根目录打开 PowerShell，先按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/daaaeecd0ea16fc011ea9331bb263b7530f5b687/docs/development/build.md)完成锁定还原并以 Release 构建同版 `tests/Mda.Integration.Tests`。以下筛选检查工程备注往返和切档行为。
+**源码复核**　在源码仓库根目录打开 PowerShell，先按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/8030dabaaf1f3b73b453258926af654c2750eb8c/docs/development/build.md)完成锁定还原并以 Release 构建同版 `tests/Mda.Integration.Tests`。以下筛选检查工程备注往返和切档行为。
 
 ```powershell
 dotnet test tests/Mda.Integration.Tests -c Release --no-build --no-restore --filter "Category!=Gpu&FullyQualifiedName~NotesProjectRoundTripTests"

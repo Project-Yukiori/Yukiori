@@ -8,7 +8,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # 无界面格式读写与保真边界
 
-“保留”指表内样本的字段或语义。逐字节保留另行注明。导入、写出均指可直接调用的库接口，不代表编辑器入口、渲染或物理重放。跨格式预估来自 `VrmMetadataReader.EvaluatePreWriteLoss`，不能作为实际写出证据。下列测试文件名相对 [Formats.Tests](https://github.com/Project-Yukiori/miku-dance-advance/tree/daaaeecd0ea16fc011ea9331bb263b7530f5b687/tests/Yukiori.Formats.Tests)。
+“保留”指表内样本的字段或语义。逐字节保留另行注明。导入、写出均指可直接调用的库接口，不代表编辑器入口、渲染或物理重放。跨格式预估来自 `VrmMetadataReader.EvaluatePreWriteLoss`，不能作为实际写出证据。下列测试文件名相对 [Formats.Tests](https://github.com/Project-Yukiori/miku-dance-advance/tree/8030dabaaf1f3b73b453258926af654c2750eb8c/tests/Yukiori.Formats.Tests)。
 
 | 格式与版本 | 导入 | 写出 | 同格式往返与验证举例 | 近似、丢失或不支持 |
 |---|---|---|---|---|
