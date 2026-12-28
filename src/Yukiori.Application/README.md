@@ -15,7 +15,7 @@
 
 当前 [SceneLightingEditor](SceneLightingEditor.cs) 为光源编辑事务／sidecar，EngineShowcaseController为原创Demo编排；SDK 消费边界见 [SDK 契约](../../scripts/sdk/CONTRACT.md)。测试在 [Application.Tests](../../tests/Yukiori.Application.Tests/Yukiori.Application.Tests.csproj) 与主测试的CharacterPhysicsController／PmmScene／MorphAdapter等；PMM 导入与会话编辑边界以对应测试套件为准，完整编辑／撤销、原PMM写回和资产重定位仍未完成。
 
-测试入口：[PmmProjectImportTests](../../tests/Yukiori.Application.Tests/PmmProjectImportTests.cs)、[CharacterPhysicsControllerTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/b11f02b57a3a821a6e190e069f6c36a89147a32d/tests/Mda.Integration.Tests/Physics/CharacterPhysicsControllerTests.cs)、[SceneLightingEditorTests](../../tests/Yukiori.Application.Tests/SceneLightingEditorTests.cs)。
+测试入口：[PmmProjectImportTests](../../tests/Yukiori.Application.Tests/PmmProjectImportTests.cs)、[CharacterPhysicsControllerTests](https://github.com/Project-Yukiori/miku-dance-advance/blob/193c54b99201e23ef25f536e44bcac6cfabcfd75/tests/Mda.Integration.Tests/Physics/CharacterPhysicsControllerTests.cs)、[SceneLightingEditorTests](../../tests/Yukiori.Application.Tests/SceneLightingEditorTests.cs)。
 
 [SceneCompositionEditor](SceneCompositionEditor.cs) 管理静态PMX物体的稳定ID、选择、变换和撤销；复用ProjectSceneAssembler组合共享帧，不依赖GUI或D3D12。
 
