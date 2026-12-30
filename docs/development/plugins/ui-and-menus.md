@@ -6,7 +6,7 @@ title: 命令、菜单与界面控件
 
 把[快速上手](quickstart.md)里自己写的 **查看宿主信息** 同时放进顶栏和骨骼右键菜单。两个入口调用同一个命令，只显示版本和选择摘要，不改工程。
 
-本页使用 Windows x64 主线源码版 `Mda.App.exe`、清单 API 3 和 `Yukiori.Plugins.Contracts` 4.0.0。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/6ff32704ddf2647c967cc980f8ec251a23150168/docs/development/build.md)准备 .NET SDK 10.0.102（latestPatch）。用预发行版 **v0.7.1-dev** 的读者请改看[API 2 手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。主线拒绝 API 1、2 及旧 Modern V1 画风。非画风 API 3 插件对旧契约引用 3.0.0.0 的例外不免除其他检查，详见[迁移与排错](migration-and-troubleshooting.md)。
+本页使用 Windows x64 主线源码版 `Mda.App.exe`、清单 API 3 和 `Yukiori.Plugins.Contracts` 4.0.0。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/1324b7dc4681254561bd4cbe632b87ea0936ad49/docs/development/build.md)准备 .NET SDK 10.0.102（latestPatch）。用预发行版 **v0.7.1-dev** 的读者请改看[API 2 手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。主线拒绝 API 1、2 及旧 Modern V1 画风。非画风 API 3 插件对旧契约引用 3.0.0.0 的例外不免除其他检查，详见[迁移与排错](migration-and-troubleshooting.md)。
 
 ## 给已有命令加两个入口
 
