@@ -1,6 +1,6 @@
 # Yukiori · 引擎源码与示例
 
-[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/89bb374de8ce54ef4c7777ec13263d131246f664) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/52473891567) · [来源与逐件摘要](SOURCE.json)
+[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/6ff32704ddf2647c967cc980f8ec251a23150168) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/52697478530) · [来源与逐件摘要](SOURCE.json)
 
 这里提供可独立构建和修改的 Yukiori 源码。克隆本仓即可开发自己的宿主，无需再检出 MDA。开发主线在 MDA，请把修复提交到上游。目标仓主线由工作流维护，自己的改动请保存在分支或独立仓库。
 

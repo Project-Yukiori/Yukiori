@@ -14,6 +14,9 @@ using Vortice.DXGI;
 
 namespace Yukiori.Rendering.D3D12.ModernV2;
 
+using FaceGroups = Dictionary<(int RangeIdx, Guid ObjectId), List<int>>;
+using FaceBases = Dictionary<(int RangeIdx, Guid ObjectId), (Vector3 Center, Vector3 Forward, Vector3 Right)>;
+
 /// <summary>CPU-only per-material semantic analysis result shared by <see cref="ModernV2SceneAnalyzer.Analyze"/> and <see cref="ModernV2SceneAnalyzer.Prepare"/>.</summary>
 internal readonly record struct ModernV2MaterialAnalysis(
     int Index,
@@ -224,6 +227,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
     private readonly List<TranslucentTriSortEntry> translucentTriScratch = new(64);
     private readonly List<ModernV2TranslucentDraw> translucentRunScratch = new(32);
     private readonly Dictionary<int, Vector3> translucentPosedScratch = [];
+    private TranslucentDepthIndex depthIndex;
     private readonly HashSet<int> translucentSeenScratch = [];
     private readonly List<int> translucentOrderScratch = [];
     private ModernV2TranslucentDraw[] lastTranslucentRuns = [];
@@ -232,6 +236,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
     private readonly List<ModernV2TransparencyPlan.Bounds> translucentBoundsScratch = [];
     private readonly List<ModernV2TransparencyPlan.PrimitiveCoverage> translucentCoverageScratch = [];
     private readonly List<ModernV2TransparencyPlan.Tile> translucentTileScratch = [];
+    private readonly List<ModernV2TransparencyPlan.PrimitiveCoverage> boundedCoverageScratch = [];
 
     internal ModernV2PreparedScene Prepare(
         D3D12RecordingContext context,
@@ -248,7 +253,10 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         int transparentSamples = 0,
         bool editorDepth = false)
     {
+        var previousFaces = context.PreviousFaces;
+        context.PreviousFaces = default;
         var scene = frame.Surface.Snapshot;
+        bool reusePositions = context.TranslucentPositions.BeginPrepare(scene, translucentPosedScratch, editorDepth);
         var shadowOpts = options.EffectiveShadow;
         var featureOpts = options.EffectiveFeatures;
         var lightOpts = options.EffectiveLightingFeedback;
@@ -379,7 +387,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         var outlineDraws = new List<int>(matCount);
         var translucentDraws = new List<int>(16);
         var groundShadowDraws = new List<int>(16);
-        var faceMatsByGroup = new Dictionary<(int RangeIdx, Guid ObjectId), List<int>>();
+        var faceMatsByGroup = new FaceGroups();
         var groupKeyByMaterial = new (int RangeIdx, Guid ObjectId)[matCount];
 
         bool hasPhysicalStage = false;
@@ -409,9 +417,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             coreRoles[i] = baseRole;
             // PtStyled excludes stage draws, but its characters still share the room's lighting.
             hasPhysicalStage |= flags.PhysicalStage && flags.SurfaceEnabled && mat.IndexCount > 0;
-            var groupKey = flags.LightReceiverObjectId is { } receiverId && receiverId != Guid.Empty
-                ? (-1, receiverId)
-                : (FindMaterialDeformationRange(scene, mat), Guid.Empty);
+            var groupKey = CharacterGroup(scene, mat, flags);
             groupKeyByMaterial[i] = groupKey;
             if (coreRoles[i] == MaterialSemanticRole.Face && !(excludePhysicalStage && flags.PhysicalStage))
             {
@@ -425,7 +431,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
 
         // Assign per-character Stencil Group IDs (1..31) ONLY to groups having BOTH Hair and Eye/Eyebrow/Eyelash.
-        // Prioritize explicit groups (LightReceiverObjectId != Guid.Empty or DeformationRange >= 0) first,
+        // Prioritize identified instances, receivers and deformation ranges first,
         // then fallback group (-1, Guid.Empty) if slots remain; overflow (>31) gets 0 with no % 31 wrapping.
         var groupParticipation = new Dictionary<(int RangeIdx, Guid ObjectId), (bool HasHair, bool HasEyeOverHair)>();
         var groupOrder = new List<(int RangeIdx, Guid ObjectId)>();
@@ -508,14 +514,19 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         }
 
         // A group without a face must not borrow another character's head for its hair or SDF.
-        var faceBasisByGroup = new Dictionary<(int RangeIdx, Guid ObjectId),
-            (Vector3 Center, Vector3 Forward, Vector3 Right)>(faceMatsByGroup.Count);
-        foreach (var (groupKey, groupMats) in faceMatsByGroup)
-        {
+        foreach (var (_, groupMats) in faceMatsByGroup)
             PreferMainFace(groupMats, scene, frame.Materials, surfaceStyles, pluginDraws);
-            faceBasisByGroup[groupKey] = faceMatsByGroup.Count == 1
-                ? GetCachedFaceBasisWorld(scene, groupMats)
-                : ComputeFaceBasisWorld(scene, groupMats);
+
+        var faceBasisByGroup = editorDepth ? previousFaces.Match(scene, faceMatsByGroup) : null;
+        if (faceBasisByGroup is null)
+        {
+            faceBasisByGroup = new FaceBases(faceMatsByGroup.Count);
+            foreach (var (groupKey, groupMats) in faceMatsByGroup)
+            {
+                faceBasisByGroup[groupKey] = faceMatsByGroup.Count == 1
+                    ? GetCachedFaceBasisWorld(scene, groupMats)
+                    : ComputeFaceBasisWorld(scene, groupMats);
+            }
         }
         var fallbackFaceBasis = ComputeFallbackFaceBasis(scene.World);
 
@@ -980,15 +991,16 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         {
             var sort = editorDepth ? context.Diagnostics?.DepthSort : context.Diagnostics?.SceneSort;
             using var measurement = sort?.Measure();
-            BuildSortedTranslucentDraws(
+            int triangleCount = BuildSortedTranslucentDraws(
                 scene,
                 activeCamera,
                 translucentDraws,
                 out translucentDrawRuns,
                 out translucentSortedIndices,
                 out translucentSortedPrimitiveIds,
-                out translucentNeedsCustomIb);
-            if (sort is not null) sort.Triangles += translucentTriScratch.Count;
+                out translucentNeedsCustomIb,
+                editorDepth, reusePositions);
+            if (sort is not null) sort.Triangles += triangleCount;
         }
 
         // Fit M3 Per-Character Shadow Map (PCSM) around character materials ONLY (cached bounds on steady-state frames)
@@ -1099,7 +1111,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         bool allowCharacterSky = preparedSky?.Descriptor.AllowCharacterDiffuseAmbient ?? true;
         bool hasExplicitSkyOrEnvFill = preparedSky is not null || (frame.Lighting is { Settings.EnvironmentStrength: > 1e-6f });
 
-        return new ModernV2PreparedScene
+        var prepared = new ModernV2PreparedScene
         {
             Materials = resolvedMaterials,
             PcsmCasters = pcsmCasters,
@@ -1144,6 +1156,12 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             AllowCharacterSkyDiffuseAmbient = allowCharacterSky,
             HasExplicitSkyOrEnvFill = hasExplicitSkyOrEnvFill,
         };
+        // Both a successful plan and the fallback sort populate this scratch for deferred scenes.
+        if (!editorDepth && scene.HasDeferredDeformation && translucentDraws.Count > 0)
+            context.TranslucentPositions.Publish(scene, translucentPosedScratch);
+        if (!editorDepth && scene.HasDeferredDeformation && faceMatsByGroup.Count > 0)
+            context.PreviousFaces = new(scene, faceMatsByGroup, faceBasisByGroup);
+        return prepared;
     }
 
     internal static uint PackContributingNativeLights(
@@ -1746,13 +1764,12 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         return bounds;
     }
 
-    private ModernV2TransparencyPlan? PlanTransparency(SceneSnapshot scene, List<int> draws,
+    internal ModernV2TransparencyPlan? PlanTransparency(SceneSnapshot scene, List<int> draws,
         Matrix4x4 viewProjection, int width, int height, int samples, D3D12RecordingDiagnostics? diagnostics)
     {
         var localBounds = GetCachedSurfaceBounds(scene);
         var projection = scene.World * viewProjection;
         var indices = scene.Indices;
-        var ranges = scene.DeformationRanges;
         var staticView = scene.StaticVertexView;
         var normalWorld = scene.HasDeferredDeformation && Matrix4x4.Invert(scene.World, out var inv)
             ? Matrix4x4.Transpose(inv) : scene.World;
@@ -1771,7 +1788,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 if (diagnostics is not null) diagnostics.BoundsIndices += mat.IndexCount;
                 for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j++)
                 {
-                    var p = PosedWorldPosition((int)indices[j]);
+                    var p = PosedWorldPosition((int)indices[j], scene, staticView, normalWorld);
                     min = Vector3.Min(min, p);
                     max = Vector3.Max(max, p);
                 }
@@ -1787,7 +1804,12 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         if (!crosses)
             return null;
 
+        // Bounds have populated the dictionary. Projection and any later depth
+        // sort share storage, never a generation or a handoff of index entries.
+        bool indexProjection = scene.HasDeferredDeformation
+            && depthIndex.TryBegin(scene.VertexCount, translucentPosedScratch.Count);
         translucentCoverageScratch.Clear();
+        int full = 0, triangles = 0;
         Span<Vector3> corners = stackalloc Vector3[3];
         for (int d = 0; d < draws.Count; d++)
         {
@@ -1798,35 +1820,187 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             for (int j = mat.StartIndex; j < end; j += 3)
             {
                 for (int k = 0; k < corners.Length; k++)
-                    corners[k] = posed ? PosedWorldPosition((int)indices[j + k]) : staticView.GetVertex((int)indices[j + k]).Position;
+                    corners[k] = posed
+                        ? ProjectedPosition((int)indices[j + k], scene, staticView, normalWorld, indexProjection)
+                        : staticView.GetVertex((int)indices[j + k]).Position;
                 var projected = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height);
+                triangles++;
+                if (projected.Rect.Width == width && projected.Rect.Height == height) full++;
                 if (!projected.Rect.IsEmpty)
                     translucentCoverageScratch.Add(new(projected.Rect, 1));
             }
         }
 
-        if (diagnostics is not null) diagnostics.Coverage += translucentCoverageScratch.Count;
-        return ModernV2TransparencyPlan.Create(width, height, samples, translucentCoverageScratch, translucentTileScratch, diagnostics);
-
-        Vector3 PosedWorldPosition(int vertex)
+        var coverage = translucentCoverageScratch;
+        // Only revisit scenes where full projections alone force a split.
+        // Keep the original single-pixel overflow path and its exceptions.
+        long pixels = (long)width * height * samples;
+        const long budget = ModernV2TransparencyPlan.MaximumBufferBytes - 4;
+        const int stride = ModernV2TransparencyPlan.NodeBytes;
+        if (pixels > 0 && full > 0 && full > (budget - 4 * pixels) / stride / pixels
+            && triangles <= (budget - 4L * samples) / stride / samples)
         {
-            if (!translucentPosedScratch.TryGetValue(vertex, out var p))
+            double error = ModernV2TransparencyPlan.ClipError(scene, viewProjection);
+            if (double.IsFinite(error))
             {
-                p = SkinDeferredVertexWorld(vertex, ranges, staticView, scene.World, normalWorld).Pos;
-                translucentPosedScratch.Add(vertex, p);
+                boundedCoverageScratch.Clear();
+                int remainingFull = 0;
+                foreach (int i in draws)
+                {
+                    var mat = scene.Materials[i];
+                    for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j += 3)
+                    {
+                        for (int k = 0; k < corners.Length; k++)
+                            corners[k] = PosedWorldPosition((int)indices[j + k], scene, staticView, normalWorld);
+                        var rect = ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, error);
+                        if (rect.Width == width && rect.Height == height) remainingFull++;
+                        if (!rect.IsEmpty) boundedCoverageScratch.Add(new(rect, 1));
+                    }
+                }
+                // An empty plan suppresses the separate full-screen stencil pass.
+                if (remainingFull < full && boundedCoverageScratch.Count > 0)
+                    coverage = boundedCoverageScratch;
             }
-            return p;
+            else if (scene.World == Matrix4x4.Identity)
+            {
+                // Replay the original projection exactly. Only remove a full rectangle
+                // proven outside for all three referenced vertices.
+                double projectionNorm = ModernV2TransparencyPlan.Norm(viewProjection);
+                boundedCoverageScratch.Clear();
+                int removed = 0, multiRemoved = 0;
+                foreach (int i in draws)
+                {
+                    var mat = scene.Materials[i];
+                    bool posed = !PerCharacterShadowProjection.Finite(localBounds[i].Minimum);
+                    for (int j = mat.StartIndex; j < mat.StartIndex + mat.IndexCount; j += 3)
+                    {
+                        for (int k = 0; k < corners.Length; k++)
+                            corners[k] = posed
+                                ? PosedWorldPosition((int)indices[j + k], scene, staticView, normalWorld)
+                                : staticView.GetVertex((int)indices[j + k]).Position;
+                        var rect = ModernV2TransparencyPlan.Project(corners, posed ? viewProjection : projection, width, height).Rect;
+                        if (rect.IsEmpty) continue;
+                        if ((posed || !scene.HasDeferredDeformation) && rect.Width == width && rect.Height == height)
+                        {
+                            bool multi = false;
+                            double scale = 1;
+                            for (int k = 0; k < corners.Length; k++)
+                            {
+                                if (posed)
+                                    scale = Math.Max(scale, VertexScale((int)indices[j + k], scene.DeformationRanges, ref multi));
+                                else
+                                {
+                                    var p = Vector3.Abs(corners[k]);
+                                    scale = Math.Max(scale, Math.Max(p.X, Math.Max(p.Y, p.Z)));
+                                }
+                                if (!double.IsFinite(scale)) break;
+                            }
+                            scale *= projectionNorm;
+                            if (scale <= 4294967296d &&
+                                ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, scale / 65536d).IsEmpty)
+                            {
+                                removed++;
+                                if (multi) multiRemoved++;
+                                continue;
+                            }
+                        }
+                        boundedCoverageScratch.Add(new(rect, 1));
+                    }
+                }
+                // With no survivors every old entry was a unit full rectangle.
+                // Replay the nonempty single-weight plan without suppressing stencil.
+                if (boundedCoverageScratch.Count == 0 && removed == coverage.Count &&
+                    multiRemoved > 0 && multiRemoved < removed)
+                    for (int i = 0; i < multiRemoved; i++)
+                        boundedCoverageScratch.Add(coverage[i]);
+                if (removed > 0 && boundedCoverageScratch.Count > 0)
+                    coverage = boundedCoverageScratch;
+            }
+        }
+        if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
+        return ModernV2TransparencyPlan.Create(width, height, samples, coverage, translucentTileScratch, diagnostics);
+    }
+
+    private Vector3 ProjectedPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView,
+        in Matrix4x4 normalWorld, bool indexProjection)
+    {
+        if (indexProjection && depthIndex.TryGetValue(vertex, out var indexed)) return indexed;
+        var position = PosedWorldPosition(vertex, scene, staticView, normalWorld);
+        if (indexProjection) depthIndex.Store(vertex, position);
+        return position;
+    }
+
+    private Vector3 PosedWorldPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView, in Matrix4x4 normalWorld)
+    {
+        ref var position = ref CollectionsMarshal.GetValueRefOrAddDefault(translucentPosedScratch, vertex, out bool found);
+        if (!found)
+            position = SkinNewPosition(vertex, scene, staticView, normalWorld);
+        return position;
+    }
+
+    private Vector3 SkinNewPosition(int vertex, SceneSnapshot scene, SceneSnapshot staticView, in Matrix4x4 normalWorld)
+    {
+        // The caller holds a dictionary entry by ref. Skinning reads only snapshot data.
+        try
+        {
+            return SkinDeferredVertexWorld(vertex, scene.DeformationRanges, staticView, scene.World, normalWorld).Pos;
+        }
+        catch
+        {
+            // Never leave the reserved zero position behind. The caller cannot use the ref after a throw.
+            translucentPosedScratch.Remove(vertex);
+            throw;
         }
     }
 
-    private void BuildSortedTranslucentDraws(
+    private static double VertexScale(int vertex, IReadOnlyList<SceneDeformationRange> ranges, ref bool multi)
+    {
+        int r = FindDeformationRange(ranges, vertex);
+        if (r < 0) return double.PositiveInfinity;
+        var range = ranges[r];
+        int index = vertex - range.Start;
+        var deformation = range.Deformation;
+        var binding = deformation.Model.Bindings[index];
+        if (deformation.Morphs is { } morphs && morphs.Indices.BinarySearch(index) >= 0)
+            return double.PositiveInfinity;
+        int slots = binding.Kind switch
+        {
+            SceneSkinKind.Bdef1 when binding.Weights.X == 1 => 1,
+            SceneSkinKind.Bdef2 => 2,
+            SceneSkinKind.Bdef4 => 4,
+            _ => 0
+        };
+        if (slots == 0) return double.PositiveInfinity;
+        multi |= slots > 1;
+        double sum = 0, maxSkin = 1;
+        for (int j = 0; j < 4; j++)
+        {
+            float w = binding.Weights[j];
+            if (w == 0) continue;
+            int bone = j switch { 0 => binding.Bone0, 1 => binding.Bone1, 2 => binding.Bone2, _ => binding.Bone3 };
+            if (j >= slots || !(w > 0 && w <= 1) || float.IsSubnormal(w) || (uint)bone >= (uint)deformation.SkinMatrices.Length)
+                return double.PositiveInfinity;
+            sum += w;
+            maxSkin = Math.Max(maxSkin, ModernV2TransparencyPlan.Norm(deformation.SkinMatrices[bone]));
+        }
+        if (sum == 0) return double.PositiveInfinity;
+        var p = Vector3.Abs(deformation.Model.RestVertices[index].Position);
+        double rest = Math.Max(1, Math.Max(p.X, Math.Max(p.Y, p.Z)));
+        // Bound each term before cancellation. Do not reconstruct or normalize weights.
+        return rest * maxSkin * Math.Max(1, sum)
+            * ModernV2TransparencyPlan.Norm(range.World);
+    }
+
+    internal int BuildSortedTranslucentDraws(
         SceneSnapshot scene,
         SceneCamera camera,
         List<int> translucentDraws,
         out IReadOnlyList<ModernV2TranslucentDraw> drawRuns,
         out uint[]? sortedIndices,
         out uint[]? sortedPrimitiveIds,
-        out bool needsCustomIndexBuffer)
+        out bool needsCustomIndexBuffer,
+        bool editorDepth,
+        bool reusePositions = false)
     {
         Vector3 camForward = SafeNormalizeOrZero(camera.Target - camera.Eye);
         if (camForward.LengthSquared() < 1e-6f)
@@ -1840,22 +2014,28 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             ? (Matrix4x4.Invert(scene.World, out var invW) ? Matrix4x4.Transpose(invW) : scene.World)
             : Matrix4x4.Identity;
         var posedPosCache = deferred ? translucentPosedScratch : null;
-        posedPosCache?.Clear();
+        if (!reusePositions) posedPosCache?.Clear();
+        // Only the dictionary can be handed off. Each eligible depth sort starts empty.
+        bool useIndex = editorDepth && reusePositions && posedPosCache is not null
+            && depthIndex.TryBegin(scene.VertexCount, posedPosCache.Count);
 
         Vector3 GetWorldPos(int vi)
         {
             if (posedPosCache is not null)
             {
+                if (useIndex && depthIndex.TryGetValue(vi, out var indexed)) return indexed;
                 if (!posedPosCache.TryGetValue(vi, out var wp))
                 {
                     wp = SkinDeferredVertexWorld(vi, ranges, staticView, scene.World, normalWorld).Pos;
                     posedPosCache[vi] = wp;
                 }
+                if (useIndex) depthIndex.Store(vi, wp);
                 return wp;
             }
             return Vector3.Transform(scene.GetVertex(vi).Position, scene.World);
         }
 
+        int triangleCount = 0;
         translucentTriScratch.Clear();
         for (int drawOrder = 0; drawOrder < translucentDraws.Count; drawOrder++)
         {
@@ -1863,6 +2043,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             var mat = scene.Materials[matIdx];
             int end = Math.Min(mat.StartIndex + mat.IndexCount, indices.Length);
             int triOrdinal = 0;
+            TranslucentTriSortEntry farthest = default;
             for (int i = mat.StartIndex; i + 2 < end; i += 3)
             {
                 uint i0 = indices[i];
@@ -1875,8 +2056,15 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
                 float depth = Vector3.Dot(centroidWorld - camera.Eye, camForward);
                 if (!float.IsFinite(depth))
                     depth = 0f;
-                translucentTriScratch.Add(new TranslucentTriSortEntry(matIdx, drawOrder, triOrdinal++, i0, i1, i2, depth));
+                var entry = new TranslucentTriSortEntry(matIdx, drawOrder, triOrdinal++, i0, i1, i2, depth);
+                if (!editorDepth)
+                    translucentTriScratch.Add(entry);
+                else if (entry.TriangleOrdinal == 0 || depth > farthest.ViewDepth)
+                    farthest = entry;
             }
+            triangleCount += triOrdinal;
+            if (editorDepth && triOrdinal > 0)
+                translucentTriScratch.Add(farthest);
         }
 
         if (translucentTriScratch.Count == 0)
@@ -1885,7 +2073,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             sortedIndices = null;
             sortedPrimitiveIds = null;
             needsCustomIndexBuffer = false;
-            return;
+            return triangleCount;
         }
 
         translucentTriScratch.Sort(static (a, b) =>
@@ -1896,6 +2084,20 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             if (cmp != 0) return cmp;
             return a.TriangleOrdinal.CompareTo(b.TriangleOrdinal);
         });
+
+        // Visibility draws each selected material once with its original indices. Its first
+        // occurrence in the full order is its farthest triangle, with the same draw-order tie break.
+        if (editorDepth)
+        {
+            translucentDraws.Clear();
+            foreach (var entry in translucentTriScratch)
+                translucentDraws.Add(entry.MaterialIndex);
+            drawRuns = [];
+            sortedIndices = null;
+            sortedPrimitiveIds = null;
+            needsCustomIndexBuffer = false;
+            return triangleCount;
+        }
 
         translucentRunScratch.Clear();
         var seenMats = translucentSeenScratch;
@@ -1958,7 +2160,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
             sortedIndices = null;
             sortedPrimitiveIds = null;
             needsCustomIndexBuffer = false;
-            return;
+            return triangleCount;
         }
 
         int indexCount = checked(translucentTriScratch.Count * 3);
@@ -1989,6 +2191,7 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         sortedPrimitiveIds = lastTranslucentPrimitiveIds;
         drawRuns = CaptureTranslucentRuns();
         needsCustomIndexBuffer = true;
+        return triangleCount;
     }
 
     private ModernV2TranslucentDraw[] CaptureTranslucentRuns()
@@ -2088,6 +2291,17 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
         entry.FaceMaterialIndices = span.ToArray();
         entry.HasFaceBasis = true;
         return basis;
+    }
+
+    internal static (int RangeIdx, Guid ObjectId) CharacterGroup(SceneSnapshot scene, SceneMaterial mat,
+        OriginalFrameMaterialFlags flags)
+    {
+        // Keep explicit instance keys disjoint from receiver keys, including when a frame is recomposed.
+        if (flags.CharacterGroupId != Guid.Empty)
+            return (-2, flags.CharacterGroupId);
+        return flags.LightReceiverObjectId is { } receiverId && receiverId != Guid.Empty
+            ? (-1, receiverId)
+            : (FindMaterialDeformationRange(scene, mat), Guid.Empty);
     }
 
     private static int FindMaterialDeformationRange(SceneSnapshot scene, SceneMaterial mat)
@@ -2539,4 +2753,43 @@ internal sealed class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV2Texture
 
     private static bool IsOutOfDomainChannel(float c) =>
         !float.IsFinite(c) || c < -1e-4f || c > 1.0001f;
+}
+
+// A recording context is new for each Begin, including after an abort. Only the next
+// Prepare may consume a completed main pass, before anyone else rewrites its scratch.
+internal struct TranslucentPositionHandoff
+{
+    private SceneSnapshot? source;
+    private Dictionary<int, Vector3>? positions;
+
+    internal void Publish(SceneSnapshot scene, Dictionary<int, Vector3> scratch)
+    {
+        source = scene;
+        positions = scratch;
+    }
+
+    internal bool BeginPrepare(SceneSnapshot scene, Dictionary<int, Vector3> scratch, bool editorDepth)
+    {
+        bool reuse = editorDepth && ReferenceEquals(scene, source) && ReferenceEquals(scratch, positions);
+        this = default;
+        return reuse;
+    }
+}
+
+// Only the immediately following editor depth pass in this recording can consume these maps.
+// The snapshot owns the geometry and pose. Style and role selection must be checked again.
+internal readonly struct FaceBasisHandoff(SceneSnapshot scene, FaceGroups groups, FaceBases bases)
+{
+    internal FaceBases? Match(SceneSnapshot current, FaceGroups selected)
+    {
+        if (!ReferenceEquals(scene, current) || groups.Count != selected.Count)
+            return null;
+        foreach (var (key, materials) in selected)
+        {
+            if (!groups.TryGetValue(key, out var prior) ||
+                !CollectionsMarshal.AsSpan(prior).SequenceEqual(CollectionsMarshal.AsSpan(materials)))
+                return null;
+        }
+        return bases;
+    }
 }
