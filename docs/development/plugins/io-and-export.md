@@ -6,7 +6,7 @@ title: 导入导出与离线渲染
 
 先把当前工程的模型名称和标识导出为一个新的 JSON 文件。完成后，你可以按任务选择导入器、逐帧处理器、输出封装器或单帧 PNG 请求服务。
 
-使用公开预发行版 `v0.7.1-dev` 的读者请看 [API 2 插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。以下步骤用于 **Windows x64 主线源码版**。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/1324b7dc4681254561bd4cbe632b87ea0936ad49/docs/development/build.md)准备 .NET SDK 10.0.102 和 `Mda.App.exe`，再按[插件入门](quickstart.md)建好插件项目。在 `mda-plugin.json` 中写 `"apiVersion": 3`，引用 `Yukiori.Plugins.Contracts` 4.0.0（程序集 4.0.0.0），插件 ZIP 不附带契约 DLL。
+使用公开预发行版 `v0.7.1-dev` 的读者请看 [API 2 插件手册](https://github.com/Project-Yukiori/miku-dance-advance/blob/fddc89f6e295bf2dc51ee08bc055114ba4e7b9a6/docs/development/plugins.md)。以下步骤用于 **Windows x64 主线源码版**。按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/24e1e17fbf67712180fb1733a11eef0c755acdfe/docs/development/build.md)准备 .NET SDK 10.0.102 和 `Mda.App.exe`，再按[插件入门](quickstart.md)建好插件项目。在 `mda-plugin.json` 中写 `"apiVersion": 3`，引用 `Yukiori.Plugins.Contracts` 4.0.0（程序集 4.0.0.0），插件 ZIP 不附带契约 DLL。
 
 主线拒绝插件 API 1、2 和依赖已移除的 Modern V1 专属画风接口的包。引用旧契约 3.0.0.0 的画风插件及其依赖需按 V2 接口重编，即使清单已是 API 3。非画风 API 3 包可保留 3.0.0.0 引用，仍需逐包验证。详见[插件总览](../plugins.md)和[迁移与排错](migration-and-troubleshooting.md)。
 
@@ -379,7 +379,7 @@ context.RegisterExtension(
 | `Replayed` | 已命中有效回执，没有再次出图。重试仍须批准，保留同一请求号、包、文档、修订、帧、路径、尺寸与覆盖选项。 |
 | `Failed`、取消或异常 | 先让宿主核对回执和实际文件，不要把失联当作未写入。回执并非永久保存，切勿换号盲重试。明确的新操作才用新号。 |
 
-**源码复核**　在源码仓库根目录打开 PowerShell，先按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/1324b7dc4681254561bd4cbe632b87ea0936ad49/docs/development/build.md)完成锁定还原并以 Release 构建同版 `tests/Mda.Integration.Tests`。第一条筛选资产交换与导出适配器，第二条筛选 PNG 审批和重放。
+**源码复核**　在源码仓库根目录打开 PowerShell，先按[构建指南](https://github.com/Project-Yukiori/miku-dance-advance/blob/24e1e17fbf67712180fb1733a11eef0c755acdfe/docs/development/build.md)完成锁定还原并以 Release 构建同版 `tests/Mda.Integration.Tests`。第一条筛选资产交换与导出适配器，第二条筛选 PNG 审批和重放。
 
 ```powershell
 dotnet test tests/Mda.Integration.Tests -c Release --no-build --no-restore --filter "Category!=Gpu&(FullyQualifiedName~PluginInterchange_|FullyQualifiedName~PluginExportAdapters_)"

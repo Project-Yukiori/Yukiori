@@ -138,6 +138,7 @@ internal sealed class ModernV2PreparedScene
     internal IReadOnlyList<int> NativeShadowCasters { get; init; } = [];
     internal uint NativeShadowMatricesBufferSrv { get; init; } = uint.MaxValue;
     internal bool HasPhysicalStage { get; init; }
+    internal bool HasIndoorStage { get; init; }
     internal Vector4 CharacterAmbient { get; init; }
     internal Vector3 AmbientSkyTintLinear { get; init; }
     internal Vector3 AmbientGroundTintLinear { get; init; }
@@ -290,23 +291,26 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         // Pre-allocate bindless SRVs for referenced scene textures (sRGB with linear-space mipmaps for color textures).
         int texCount = scene.Textures.Count;
         var srgbMipSrvs = new uint[texCount];
+        var srgbOpaqueMipSrvs = new uint[texCount];
         var srgbNoMipSrvs = new uint[texCount];
         var linearMipSrvs = new uint[texCount];
         var linearNoMipSrvs = new uint[texCount];
         Array.Fill(srgbMipSrvs, uint.MaxValue);
+        Array.Fill(srgbOpaqueMipSrvs, uint.MaxValue);
         Array.Fill(srgbNoMipSrvs, uint.MaxValue);
         Array.Fill(linearMipSrvs, uint.MaxValue);
         Array.Fill(linearNoMipSrvs, uint.MaxValue);
 
-        uint GetColorSrv(int texIdx, bool wantMip)
+        uint GetColorSrv(int texIdx, bool wantMip, bool opaqueAlpha = false)
         {
             if (texIdx < 0 || texIdx >= texCount) return whiteSrv;
-            var cacheArr = wantMip ? srgbMipSrvs : srgbNoMipSrvs;
+            var cacheArr = !wantMip ? srgbNoMipSrvs : opaqueAlpha ? srgbOpaqueMipSrvs : srgbMipSrvs;
             if (cacheArr[texIdx] != uint.MaxValue) return cacheArr[texIdx];
             var st = scene.Textures[texIdx];
             bool effectiveMip = wantMip && st.Kind == SceneTextureKind.Image && (st.Width > 1 || st.Height > 1);
             var gpuTex = textures.GetColorSrgbTexture(st, generateMipmaps: effectiveMip);
-            uint srv = bindless.AllocateTex2DSrv(gpuTex, Format.R8G8B8A8_UNorm_SRgb);
+            uint srv = bindless.AllocateTex2DSrv(gpuTex, Format.R8G8B8A8_UNorm_SRgb,
+                opaqueAlpha: effectiveMip && opaqueAlpha);
             cacheArr[texIdx] = srv;
             return srv;
         }
@@ -386,6 +390,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         var resolvedMaterials = new List<ModernV2ResolvedMaterial>(matCount);
         var pcsmCasters = new List<int>(matCount);
         var csmCasters = new List<int>(matCount);
+        var csmReceivers = new List<int>(matCount);
         var nativeShadowCasters = new List<int>(matCount);
         var hairDepthDraws = new List<int>(16);
         var opaqueDraws = new List<int>(matCount);
@@ -397,6 +402,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         var groupKeyByMaterial = new (int RangeIdx, Guid ObjectId)[matCount];
 
         bool hasPhysicalStage = false;
+        bool hasIndoorStage = false;
         var coreRoles = new MaterialSemanticRole[matCount];
         var pluginDraws = pluginStyles is not null ? new ModernV2PluginMaterialDrawData?[matCount] : null;
         bool pluginNeedsExtras = false;
@@ -422,7 +428,10 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             }
             coreRoles[i] = baseRole;
             // PtStyled excludes stage draws, but its characters still share the room's lighting.
-            hasPhysicalStage |= flags.PhysicalStage && flags.SurfaceEnabled && mat.IndexCount > 0;
+            bool visibleSurface = flags.SurfaceEnabled && mat.IndexCount > 0;
+            hasPhysicalStage |= flags.PhysicalStage && visibleSurface;
+            hasIndoorStage |= !flags.PhysicalStage && flags.UseSceneLighting && visibleSurface
+                && (baseRole == MaterialSemanticRole.Stage || !MaterialSemanticClassifier.IsCharacterRole(baseRole));
             var groupKey = CharacterGroup(scene, mat, flags);
             groupKeyByMaterial[i] = groupKey;
             if (coreRoles[i] == MaterialSemanticRole.Face && !(excludePhysicalStage && flags.PhysicalStage))
@@ -664,7 +673,11 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 && allowedMips[mat.DiffuseTexture]
                 && (isStage || matCharMips);
             bool matNegMipBias = (pdOverride?.MipBias ?? featureOpts.CharacterMipBias) < -0.05f;
-            uint diffSrv = hasDiffuseTex ? GetColorSrv(mat.DiffuseTexture, wantMips) : whiteSrv;
+            // Coarser mips can mix unrelated atlas islands. Keep filtered RGB but use the
+            // opaque island's coverage in every pass, without changing other users of this texture.
+            uint diffSrv = hasDiffuseTex
+                ? GetColorSrv(mat.DiffuseTexture, wantMips, opaqueAlpha: !isTranslucent && !isAlphaTest)
+                : whiteSrv;
             uint toonSrv = GetToonRampSrv(mat, out bool hasToonRamp, out var resolvedToonTex);
             if (hasToonRamp) matFlags |= ModernV2MaterialFlags.HasToonTex | ModernV2MaterialFlags.UsePmxToonRampTex;
             // A shared slot may carry a real bitmap. Only the synthesized fallback
@@ -916,6 +929,11 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 if (isCharacter && !(excludePhysicalStage && flags.PhysicalStage))
                     pcsmCasters.Add(i);
             }
+            if (flags.ReceiveSelfShadow && flags.SurfaceEnabled && mat.IndexCount > 0
+                && !(excludePhysicalStage && flags.PhysicalStage))
+            {
+                csmReceivers.Add(i);
+            }
             if (flags.CastSelfShadow && mat.IndexCount > 0 && !skipPoint98Shadow
                 && coreRole != MaterialSemanticRole.Translucent && mat.Diffuse.W >= 0.5f)
                 nativeShadowCasters.Add(i);
@@ -981,16 +999,21 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         uint[]? translucentSortedPrimitiveIds = null;
         bool translucentNeedsCustomIb = false;
         ModernV2TransparencyPlan? transparencyPlan = null;
-        if (transparentSamples > 0 && translucentDraws.Count > 1 && !scene.IsEmpty
-            && (frame.Options?.BlendMode ?? OriginalAlphaBlendMode.Normal) == OriginalAlphaBlendMode.Normal)
+        bool useGpuTransparency = transparentSamples > 0 && !scene.IsEmpty
+            && (frame.Options?.BlendMode ?? OriginalAlphaBlendMode.Normal) == OriginalAlphaBlendMode.Normal
+            && (translucentDraws.Count > 1
+                || (translucentDraws.Count == 1 && scene.Materials[translucentDraws[0]].IndexCount >= 3 * 1024));
+        if (useGpuTransparency)
         {
             using var measurement = context.Diagnostics?.Plan.Measure();
-            transparencyPlan = PlanTransparency(scene, translucentDraws,
+            transparencyPlan = PrepareGpuTransparencyPlan(scene, translucentDraws,
                 cameraViewProjection ?? activeCamera.ViewProjection(renderWidth, renderHeight), renderWidth, renderHeight, transparentSamples, context.Diagnostics);
         }
-        if (transparencyPlan is null && translucentDraws.Count >= 1 && !scene.IsEmpty)
+        // Editor visibility depth writes a standard-Z D32_Float buffer (DepthFunc = LessEqual, no color writes),
+        // which is strictly order-independent; skip CPU vertex skinning and triangle sorting on that pass.
+        if (transparencyPlan is null && !editorDepth && translucentDraws.Count >= 1 && !scene.IsEmpty)
         {
-            var sort = editorDepth ? context.Diagnostics?.DepthSort : context.Diagnostics?.SceneSort;
+            var sort = context.Diagnostics?.SceneSort;
             using var measurement = sort?.Measure();
             int triangleCount = BuildSortedTranslucentDraws(
                 scene,
@@ -1000,7 +1023,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 out translucentSortedIndices,
                 out translucentSortedPrimitiveIds,
                 out translucentNeedsCustomIb,
-                editorDepth, reusePositions);
+                editorDepth: false, reusePositions);
             if (sort is not null) sort.Triangles += triangleCount;
         }
 
@@ -1024,7 +1047,9 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             }
         }
 
-        // Fit M3 Decoupled 2-3 Cascade Scene CSM (cached full-scene bounds avoid rescanning large stages every frame)
+        // Fit M3 Decoupled 2-3 Cascade Scene CSM using tight shadow-caster and shadow-receiver bounds
+        // (excludes non-shadow-casting skydomes and world-anchors the last cascade on bounded stages).
+        const float worldAnchorLastCascadeMaxRadius = 600f;
         SceneCsmResult? csm = null;
         if (shadowOpts.EnableSceneCsm && csmCasters.Count > 0 && !scene.IsEmpty)
         {
@@ -1032,11 +1057,33 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             {
                 var camera = frame.Options?.CameraOverride ?? scene.Camera;
                 Vector3? casterMin = null, casterMax = null;
-                if (TryGetCachedFullSceneBounds(scene, out var fullMin, out var fullMax))
+                if (TryGetCachedMaterialBounds(scene, csmCasters, out var tightCasterMin, out var tightCasterMax))
+                {
+                    casterMin = tightCasterMin;
+                    casterMax = tightCasterMax;
+                }
+                else if (TryGetCachedFullSceneBounds(scene, out var fullMin, out var fullMax))
                 {
                     casterMin = fullMin;
                     casterMax = fullMax;
                 }
+
+                Vector3? receiverMin = null, receiverMax = null;
+                if (csmReceivers.Count > 0)
+                {
+                    if (casterMin is not null
+                        && CollectionsMarshal.AsSpan(csmReceivers).SequenceEqual(CollectionsMarshal.AsSpan(csmCasters)))
+                    {
+                        receiverMin = casterMin;
+                        receiverMax = casterMax;
+                    }
+                    else if (TryGetCachedMaterialBounds(scene, csmReceivers, out var tightReceiverMin, out var tightReceiverMax))
+                    {
+                        receiverMin = tightReceiverMin;
+                        receiverMax = tightReceiverMax;
+                    }
+                }
+
                 csm = SceneCsmProjection.Fit(
                     camera, renderWidth, renderHeight, scene.LightDirection,
                     cascadeCount: shadowOpts.SceneCsmCascadeCount,
@@ -1045,7 +1092,10 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                     splitLambda: shadowOpts.SceneCsmSplitLambda,
                     sceneCasterBoundsMin: casterMin,
                     sceneCasterBoundsMax: casterMax,
-                    sceneWorld: scene.World);
+                    sceneWorld: scene.World,
+                    sceneReceiverBoundsMin: receiverMin,
+                    sceneReceiverBoundsMax: receiverMax,
+                    worldAnchorLastCascadeMaxRadius: worldAnchorLastCascadeMaxRadius);
             }
             catch
             {
@@ -1142,6 +1192,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             NativeShadowCasters = nativeShadowCasters,
             NativeShadowMatricesBufferSrv = nativeShadowMatricesSrv,
             HasPhysicalStage = hasPhysicalStage,
+            HasIndoorStage = hasIndoorStage,
             CharacterAmbient = allowCharacterSky ? new(skyTint, skyIntensity) : new(baselineTint, sceneFill),
             AmbientSkyTintLinear = skyTint,
             AmbientGroundTintLinear = groundTint,
@@ -1765,6 +1816,51 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         return bounds;
     }
 
+    /// <summary>
+    /// Fast O(M) GPU-driven exact transparency entry point. Avoids CPU vertex skinning, CPU triangle projection,
+    /// and conservative CPU tiling altogether: the GPU rasterizer handles frustum clipping, backface culling,
+    /// early-Z occlusion, and alpha==0 skipping directly in a single pass with exact GPU overflow recovery.
+    /// </summary>
+    private ModernV2TransparencyPlan? PrepareGpuTransparencyPlan(SceneSnapshot scene, List<int> draws,
+        Matrix4x4 viewProjection, int width, int height, int samples, D3D12RecordingDiagnostics? diagnostics)
+    {
+        if (draws.Count == 0 || width <= 0 || height <= 0 || samples <= 0)
+            return null;
+        if (draws.Count == 1 && scene.Materials[draws[0]].IndexCount < 3 * 1024)
+            return null;
+
+        // For purely static multi-material meshes, cached per-material AABBs are already available in O(1) without touching vertices.
+        // Skip OIT when no two static translucent material bounds can possibly overlap in screen+depth space.
+        if (draws.Count > 1 && !scene.HasDeferredDeformation)
+        {
+            var localBounds = GetCachedSurfaceBounds(scene);
+            var projection = scene.World * viewProjection;
+            translucentBoundsScratch.Clear();
+            bool crosses = false;
+            foreach (int i in draws)
+            {
+                var bounds = ModernV2TransparencyPlan.Project(localBounds[i], projection, width, height);
+                if (!crosses)
+                {
+                    foreach (var other in translucentBoundsScratch)
+                    {
+                        if (bounds.Overlaps(other)) { crosses = true; break; }
+                    }
+                }
+                translucentBoundsScratch.Add(bounds);
+            }
+            if (!crosses)
+                return null;
+        }
+
+        if (diagnostics is not null)
+        {
+            diagnostics.TileVisits += 1;
+            diagnostics.Tiles += 1;
+        }
+        return ModernV2TransparencyPlan.CreateGpuDriven(width, height, samples);
+    }
+
     internal ModernV2TransparencyPlan? PlanTransparency(SceneSnapshot scene, List<int> draws,
         Matrix4x4 viewProjection, int width, int height, int samples, D3D12RecordingDiagnostics? diagnostics)
     {
@@ -1854,6 +1950,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
 
         var coverage = translucentCoverageScratch;
         int[]? ends = coverageEnds;
+        int selectedFull = full;
         bool provenBounds = false;
         // Only revisit scenes where full projections alone force a split.
         // Keep the original single-pixel overflow path and its exceptions.
@@ -1889,6 +1986,7 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 {
                     coverage = boundedCoverageScratch;
                     ends = boundedEnds;
+                    selectedFull = remainingFull;
                     provenBounds = true;
                 }
             }
@@ -1915,14 +2013,21 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                             if (allowSpatial) boundedHoles.Add((j - mat.StartIndex) / 3);
                             continue;
                         }
-                        if ((posed || !scene.HasDeferredDeformation) && rect.Width == width && rect.Height == height)
+                        if (rect.Width == width && rect.Height == height)
                         {
+                            if (diagnostics is not null) diagnostics.LocalFull++;
+                            if (!posed && scene.HasDeferredDeformation)
+                            {
+                                if (diagnostics is not null) diagnostics.RangeRejected++;
+                                boundedCoverageScratch.Add(new(rect, 1));
+                                continue;
+                            }
                             bool multi = false;
                             double scale = 1;
                             for (int k = 0; k < corners.Length; k++)
                             {
                                 if (posed)
-                                    scale = Math.Max(scale, VertexScale((int)indices[j + k], scene.DeformationRanges, ref multi));
+                                    scale = Math.Max(scale, VertexScale((int)indices[j + k], scene.DeformationRanges, ref multi, diagnostics));
                                 else
                                 {
                                     var p = Vector3.Abs(corners[k]);
@@ -1930,9 +2035,12 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                                 }
                                 if (!double.IsFinite(scale)) break;
                             }
-                            scale *= projectionNorm;
-                            if (scale <= 4294967296d &&
-                                ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, scale / 65536d).IsEmpty)
+                            double localError = ModernV2TransparencyPlan.ClipErrorFromScale(scale * projectionNorm);
+                            if (!double.IsFinite(localError))
+                            {
+                                if (diagnostics is not null && double.IsFinite(scale)) diagnostics.ScaleRejected++;
+                            }
+                            else if (ModernV2TransparencyPlan.BoundTriangle(corners, viewProjection, width, height, localError).IsEmpty)
                             {
                                 removed++;
                                 if (multi) multiRemoved++;
@@ -1956,11 +2064,17 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
                 if (removed > 0 && boundedCoverageScratch.Count > 0)
                 {
                     coverage = boundedCoverageScratch;
+                    selectedFull = ends is null ? multiRemoved : full - removed;
                     if (ends is not null) ends = boundedEnds;
                 }
             }
         }
-        if (diagnostics is not null) diagnostics.Coverage += coverage.Count;
+        if (diagnostics is not null)
+        {
+            diagnostics.Coverage += coverage.Count;
+            diagnostics.InitialFull += full;
+            diagnostics.SelectedFull += selectedFull;
+        }
         ModernV2TransparencyPlan plan;
         if (allowSpatial && ends is not null && coverage.Count >= ProjectionBlockSize)
         {
@@ -2097,16 +2211,19 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
         }
     }
 
-    private static double VertexScale(int vertex, IReadOnlyList<SceneDeformationRange> ranges, ref bool multi)
+    private static double VertexScale(int vertex, IReadOnlyList<SceneDeformationRange> ranges, ref bool multi,
+        D3D12RecordingDiagnostics? diagnostics = null)
     {
         int r = FindDeformationRange(ranges, vertex);
-        if (r < 0) return double.PositiveInfinity;
+        if (r < 0)
+        {
+            if (diagnostics is not null) diagnostics.RangeRejected++;
+            return double.PositiveInfinity;
+        }
         var range = ranges[r];
         int index = vertex - range.Start;
         var deformation = range.Deformation;
         var binding = deformation.Model.Bindings[index];
-        if (deformation.Morphs is { } morphs && morphs.Indices.BinarySearch(index) >= 0)
-            return double.PositiveInfinity;
         int slots = binding.Kind switch
         {
             SceneSkinKind.Bdef1 when binding.Weights.X == 1 => 1,
@@ -2114,7 +2231,16 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             SceneSkinKind.Bdef4 => 4,
             _ => 0
         };
-        if (slots == 0) return double.PositiveInfinity;
+        if (slots == 0)
+        {
+            if (diagnostics is not null)
+            {
+                if (binding.Kind == SceneSkinKind.Sdef) diagnostics.SdefRejected++;
+                else if (binding.Kind == SceneSkinKind.Qdef) diagnostics.QdefRejected++;
+                else diagnostics.WeightRejected++;
+            }
+            return double.PositiveInfinity;
+        }
         multi |= slots > 1;
         double sum = 0, maxSkin = 1;
         for (int j = 0; j < 4; j++)
@@ -2123,16 +2249,37 @@ internal sealed partial class ModernV2SceneAnalyzer(D3D12GpuCache cache, ModernV
             if (w == 0) continue;
             int bone = j switch { 0 => binding.Bone0, 1 => binding.Bone1, 2 => binding.Bone2, _ => binding.Bone3 };
             if (j >= slots || !(w > 0 && w <= 1) || float.IsSubnormal(w) || (uint)bone >= (uint)deformation.SkinMatrices.Length)
+            {
+                if (diagnostics is not null) diagnostics.WeightRejected++;
                 return double.PositiveInfinity;
+            }
             sum += w;
             maxSkin = Math.Max(maxSkin, ModernV2TransparencyPlan.Norm(deformation.SkinMatrices[bone]));
         }
-        if (sum == 0) return double.PositiveInfinity;
+        if (sum == 0)
+        {
+            if (diagnostics is not null) diagnostics.WeightRejected++;
+            return double.PositiveInfinity;
+        }
         var p = Vector3.Abs(deformation.Model.RestVertices[index].Position);
         double rest = Math.Max(1, Math.Max(p.X, Math.Max(p.Y, p.Z)));
+        // SkinDeferredVertexWorld and GpuSkinning both add the same local sparse
+        // position before BDEF. Bound the two operands, not their rounded sum:
+        // even cancellation or a flushed subnormal cannot shrink the envelope.
+        // One extra FP32 addition fits the 128-unit allowance in ClipError.
+        if (deformation.Morphs is { } morphs)
+        {
+            int at = morphs.Indices.BinarySearch(index);
+            if (at >= 0)
+            {
+                var delta = Vector3.Abs(morphs.Positions[at]);
+                rest += Math.Max(delta.X, Math.Max(delta.Y, delta.Z));
+            }
+        }
         // Bound each term before cancellation. Do not reconstruct or normalize weights.
-        return rest * maxSkin * Math.Max(1, sum)
-            * ModernV2TransparencyPlan.Norm(range.World);
+        double scale = rest * maxSkin * Math.Max(1, sum) * ModernV2TransparencyPlan.Norm(range.World);
+        if (diagnostics is not null && !double.IsFinite(scale)) diagnostics.ScaleRejected++;
+        return scale;
     }
 
     internal int BuildSortedTranslucentDraws(

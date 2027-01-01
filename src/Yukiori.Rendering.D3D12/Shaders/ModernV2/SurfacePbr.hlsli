@@ -226,6 +226,7 @@ struct MdaV2ReflectionLight
     float3 Direction;
     float3 Color;
     float RoomWeight;
+    float PrimaryShadowVis;
     bool SkyCharacter;
 };
 
@@ -257,7 +258,7 @@ float3 MdaV2SampleSpecularIbl(float3 reflectDir, float roughness, bool isCharact
 
     float keyAlign = saturate(dot(reflectDir, source.Direction));
     float glossExp = lerp(48.0, 3.0, saturate(roughness));
-    float keyLobe = pow(keyAlign, glossExp) * lerp(1.6, 0.25, saturate(roughness));
+    float keyLobe = pow(keyAlign, glossExp) * lerp(1.6, 0.25, saturate(roughness)) * saturate(source.PrimaryShadowVis);
     float studioStrength = saturate(max(LuminanceRec709(source.Color) * 1.8, intensity)) * lerp(1.0, 0.35, source.RoomWeight);
     return max(studioBase * studioStrength + source.Color * keyLobe, 0.0);
 }
@@ -419,10 +420,12 @@ MdaV2PbrSurface MdaV2PreparePbrSurface(DrawConstantsData mat, float3 baseAlbedo,
     surface.Anisotropy = clamp(mat.SurfacePbrParams0.w, -0.95, 0.95);
     surface.Sheen = max(mat.SurfacePbrParams1.x, 0.0);
     surface.ClearCoat = saturate(mat.SurfacePbrParams1.y);
+    float stageNativeScale = lerp(1.80, 0.15, smoothstep(0.48, 0.86, surface.Roughness));
     surface.NativeScale = surfaceClass == MDA_SURFACE_CLASS_METAL ? 1.35
         : surfaceClass == MDA_SURFACE_CLASS_SILK_SATIN ? 0.48
         : surfaceClass == MDA_SURFACE_CLASS_LEATHER ? 0.42
         : surfaceClass == MDA_SURFACE_CLASS_GEM_GLASS ? 0.70
+        : surfaceClass == MDA_SURFACE_CLASS_STAGE ? stageNativeScale
         : (surfaceClass == MDA_SURFACE_CLASS_CLOTH || surfaceClass == MDA_SURFACE_CLASS_DEFAULT) ? 0.14 : 0.0;
     return surface;
 }
