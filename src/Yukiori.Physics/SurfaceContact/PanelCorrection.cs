@@ -6,6 +6,28 @@
 
 namespace Yukiori.Physics.SurfaceContact;
 
+// Separate surfaces do not participate in a pinch. Preserve their clearance
+// from the original pose even when two active contacts are incompatible.
+internal sealed record LocalWriteback(Panel Mesh, double[] Caps, List<Hit> Clearances, double[]? Demand)
+{
+    public bool TryRound(Point3[] p, Point3[] q, Point3 normal)
+    {
+        for (int i = 0; i < q.Length; i++)
+        {
+            q[i] = new((float)q[i].X, (float)q[i].Y, (float)q[i].Z);
+            if (!q[i].IsFinite || (q[i] - p[i]).Length() > Caps[i]) return false;
+        }
+        foreach (var hit in Clearances)
+        {
+            var face = Mesh.Faces[hit.Face];
+            var movement = new Point3((q[face.A] - p[face.A]).Dot(normal), (q[face.B] - p[face.B]).Dot(normal),
+                (q[face.C] - p[face.C]).Dot(normal));
+            if (hit.Sign * hit.Weights.Dot(movement) < hit.Depth) return false;
+        }
+        return true;
+    }
+}
+
 internal static class PanelCorrection
 {
     private const double MinGain = 1e-12, ScaleResolution = 1e-8;
@@ -67,7 +89,11 @@ internal static class PanelCorrection
         foreach (var hit in ProjectedContacts.Ordered(mesh, hits.Where(h => h.Depth > ProjectedContacts.DepthTolerance)))
         {
             var face = mesh.Faces[hit.Face];
-            double rest = hit.Depth - hit.Weights.Dot(face.Sample(amount));
+            // Only the three contributing corners can close this gap. Feeding
+            // unreachable depth into the radial falloff bends distant edges
+            // and the subsequent geometric limit shrinks the entire sheet.
+            double depth = Math.Min(hit.Depth, hit.Weights.Dot(face.Sample(caps)));
+            double rest = depth - hit.Weights.Dot(face.Sample(amount));
             if (rest <= ProjectedContacts.DepthTolerance) continue;
             // A vertex witness has an exact local solution. Spreading it again would
             // overshoot a uniform gap and disturb vertices that already have clearance.
@@ -95,7 +121,7 @@ internal static class PanelCorrection
                 weights[face.B] = Math.Max(0, hit.Weights.Y);
                 weights[face.C] = Math.Max(0, hit.Weights.Z);
             }
-            Distribute(hit, face, rest, weights, caps, amount);
+            Distribute(hit with { Depth = depth }, face, rest, weights, caps, amount);
         }
         PreserveFolds(mesh, original, p, direction, amount, caps);
     }
@@ -119,7 +145,7 @@ internal static class PanelCorrection
     }
 
     public static Correction Solve(Panel mesh, Point3[] p, Point3 normal, List<Hit> hits, double[] caps,
-        double[]? previous, bool rebound)
+        double[]? previous, bool rebound, LocalWriteback? writeback = null)
     {
         int sign = hits.Find(h => h.Depth > ProjectedContacts.DepthTolerance).Sign;
         bool release = rebound && previous != null && previous.Any(d => d != 0);
@@ -128,10 +154,23 @@ internal static class PanelCorrection
         var original = new Panel.Snapshot(mesh, p);
         var current = sign == 0 ? new Correction(p, new double[p.Length], 1) :
             Contact(mesh, original, p, normal, hits, caps, previous, sign, rebound);
-        if (!release) return current;
+        if (release && PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!) is { } target)
+            current = Limit(original, p, normal, target, current);
+        if (writeback == null) return current;
+        if (writeback.Demand is { } demand)
+        {
+            // An exactly blocked load has zero accepted motion. Remember
+            // the demand separately without seeding release or pinch history.
+            PanelRebound.LimitRise(mesh, hits, caps, sign, demand, previous, current.Offsets);
+            current.Offsets.CopyTo(demand, 0);
+        }
+        if (writeback.Clearances.Count != 0)
+            PanelRebound.ReserveClearance(mesh, writeback.Clearances, new double[mesh.Count], current.Offsets);
 
-        var target = PanelRebound.Target(mesh, hits, caps, current.Offsets, previous!);
-        return target == null ? current : Limit(original, p, normal, target, current);
+        // Rounding an accepted boundary point can violate a hinge, length or travel
+        // limit. Reuse the same search and keep history on the accepted ray.
+        var rounded = Limit(original, p, normal, current.Offsets, writeback: writeback);
+        return rounded with { Scale = rounded.Scale * current.Scale };
     }
 
     private static Correction Contact(Panel mesh, Panel.Snapshot original, Point3[] p, Point3 normal,
@@ -166,10 +205,12 @@ internal static class PanelCorrection
     // Contact shrinks toward the current pose. Only the excess over this step's
     // accepted contact may shrink during release. Scale describes contact alone.
     private static Correction Limit(Panel.Snapshot original, Point3[] p, Point3 normal,
-        double[] target, Correction? contact = null)
+        double[] target, Correction? contact = null, LocalWriteback? writeback = null)
     {
+        bool Allows(Point3[] q) => (writeback == null || writeback.TryRound(p, q, normal)) && original.Allows(q);
+
         var full = Shift(p, normal, target);
-        if (original.Allows(full)) return new(full, target, contact?.Scale ?? 1);
+        if (Allows(full)) return new(full, target, contact?.Scale ?? 1);
 
         var trial = new double[target.Length];
         void Interpolate(double scale)
@@ -181,16 +222,22 @@ internal static class PanelCorrection
             }
         }
 
+        var accepted = contact?.Positions ?? p;
         double lo = 0, hi = 1;
         while (hi - lo > ScaleResolution)
         {
             double mid = (lo + hi) / 2;
             Interpolate(mid);
-            if (original.Allows(Shift(p, normal, trial))) lo = mid;
+            var candidate = Shift(p, normal, trial);
+            if (Allows(candidate))
+            {
+                lo = mid;
+                accepted = candidate;
+            }
             else hi = mid;
         }
         if (lo == 0 && contact != null) return contact;
         Interpolate(lo);
-        return new(Shift(p, normal, trial), trial, contact?.Scale ?? lo);
+        return new(accepted, trial, contact?.Scale ?? lo);
     }
 }

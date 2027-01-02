@@ -17,7 +17,8 @@ internal readonly record struct Face(int A, int B, int C)
 internal sealed class Panel
 {
     public const double Crease = 15, Retain = .75;
-    private const double MinLengthRatio = .85, MaxLengthRatio = 1.15, Turn = 10;
+    private const double Turn = 10, Stretch = .15;
+    internal static bool AllowsLength(double ratio) => ratio is >= 1 - Stretch and <= 1 + Stretch;
 
     public readonly Face[] Faces;
     public readonly (int I, int J)[] Edges;
@@ -65,6 +66,68 @@ internal sealed class Panel
         Hinges = hinges.ToArray();
     }
 
+    // Independent hip passes cannot each spend the full length and turn
+    // allowance of a shared feature. Bound travel in the original pose so
+    // the same limits hold after combining the two sparse updates.
+    internal void LimitSeamTravel(Point3[] p, Point3[] projected, double[] caps)
+    {
+        double Height(int i) => projected[i].Z;
+        void Bound(Face f, double fraction)
+        {
+            var ab = p[f.B] - p[f.A];
+            var ac = p[f.C] - p[f.A];
+            double longest = Math.Max(ab.Length(), Math.Max(ac.Length(), (ac - ab).Length()));
+            double altitude = ab.Cross(ac).Length() / longest;
+            // A triangle's minimum width is its shortest altitude. Along
+            // the new normal the original corners span at most twice their
+            // travel, hence sin(normal turn) <= 2 * travel / altitude.
+            double limit = altitude * fraction / 2;
+            caps[f.A] = Math.Min(caps[f.A], limit);
+            caps[f.B] = Math.Min(caps[f.B], limit);
+            caps[f.C] = Math.Min(caps[f.C], limit);
+        }
+
+        foreach (var f in Faces)
+        {
+            var z = new Point3(Height(f.A), Height(f.B), Height(f.C));
+            if (z.Min < 0 && z.Max > 0) Bound(f, Stretch);
+        }
+        foreach (var hinge in Hinges)
+        {
+            bool near = false, far = false;
+            foreach (int i in hinge.Vertices)
+            {
+                near |= Height(i) > 0;
+                far |= Height(i) < 0;
+            }
+            if (!near || !far) continue;
+
+            // A folded seam can sit off center. Neither side owns the
+            // common edge between two oppositely facing wings.
+            if (ProjectedContacts.OppositeFacing(hinge.Front, hinge.Back, projected))
+                caps[hinge.I] = caps[hinge.J] = 0;
+
+            double angle = Math.Abs(hinge.Angle(p));
+            double budget = Turn;
+            if (angle >= Crease)
+                budget = Math.Min(budget, Math.Min(angle * (1 - Retain), 180 - angle));
+            double fraction = Math.Sin(.5 * budget * Math.PI / 180);
+            Bound(hinge.Front, fraction);
+            Bound(hinge.Back, fraction);
+        }
+    }
+
+    internal double[] OneRingMaximum(double[] values)
+    {
+        var result = values.ToArray();
+        foreach (var (i, j) in Edges)
+        {
+            result[i] = Math.Max(result[i], values[j]);
+            result[j] = Math.Max(result[j], values[i]);
+        }
+        return result;
+    }
+
     public sealed class Snapshot
     {
         private readonly Panel mesh;
@@ -87,7 +150,7 @@ internal sealed class Panel
             {
                 var (i, j) = mesh.Edges[k];
                 double ratio = (q[i] - q[j]).Length() / lengths[k];
-                if (ratio < MinLengthRatio || ratio > MaxLengthRatio) return false;
+                if (!AllowsLength(ratio)) return false;
             }
             for (int k = 0; k < normals.Length; k++)
                 if (normals[k].Dot(mesh.Faces[k].Normal(q)) <= 0) return false;
