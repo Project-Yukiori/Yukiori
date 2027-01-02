@@ -1,6 +1,6 @@
 # Yukiori · 引擎源码与示例
 
-[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/8ec4af74848c4a0ef02013c2657e0af928447248) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/53254089391) · [来源与逐件摘要](SOURCE.json)
+[唯一开发源与贡献入口](https://github.com/Project-Yukiori/miku-dance-advance) · [对应主线提交](https://github.com/Project-Yukiori/miku-dance-advance/commit/395fd0e6c48d0013f2c31e569127f9740eae6d51) · [构建记录](https://github.com/Project-Yukiori/miku-dance-advance/actions/runs/53274822098) · [来源与逐件摘要](SOURCE.json)
 
 这里提供可独立构建和修改的 Yukiori 源码。克隆本仓即可开发自己的宿主，无需再检出 MDA。开发主线在 MDA，请把修复提交到上游。目标仓主线由工作流维护，自己的改动请保存在分支或独立仓库。
 
@@ -38,6 +38,10 @@
 ## 接入应用
 
 [最小调用](scripts/sdk/sample/Quickstart.cs) 用 PmxCharacterLoader.Load 借入 PMX、VMD 流。用 SampleAt 按绝对帧定位，用 Advance 同时传目标帧和经过的秒数。VMD 每秒 30 帧，从第 1 帧起推进 1/60 秒到 1.5 帧。[自制输入](scripts/sdk/sample/Fixtures.cs) 对应的根平移为 (3,0,0)，显隐为 false，纹理通道加量 X 为 0.625。完整检查见 [Cpu.cs](scripts/sdk/sample/Cpu.cs)。各实例串行驱动，先释放角色，再由调用方释放流。暂停、换片、失败和释放后的状态见 [CharacterHost.cs](scripts/sdk/sample/CharacterHost.cs)。后者是宿主示例。自己的工程参考 [包引用](sample.csproj)，只使用 feed 还原，避免引用生产者输出。
+
+### 自动布置室内灯光
+
+用仅含舞台的 `OriginalFrameScene` 和同一世界坐标系中的固定焦点调用 `Yukiori.Core.StageLightLayout.Create(stage, focus)`。返回的灯可直接传给 `SceneLightingSnapshot`。已有灯时用 `count` 限制可用名额。默认优先布置斜向投影主光和柔和补光，露天或无法安全放置时回退为顶灯。指定 `mode: StageLightLayoutMode.Uniform` 可选均匀顶灯。只在导入或主动重新布光时调用，保留生成的灯供后续帧使用。
 
 ## 自愿致谢
 
